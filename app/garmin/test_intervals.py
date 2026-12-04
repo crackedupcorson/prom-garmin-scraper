@@ -2,6 +2,7 @@ import json
 import os
 import unittest
 from unittest.mock import Mock, patch
+from app.garmin import intervals
 from garmin.intervals import Intervals
 import garmin.utils as utils
 
@@ -105,6 +106,50 @@ class TestIntervals(unittest.TestCase):
         ids = intervals.get_activity_ids(activities)
         assert len(ids) == 0
     
+
+    def test_get_activities_csv_valid(self):
+       intervals = self.make_intervals("valid")
+       expected = b"id,start_date\n12345,2023-01-01\n"
+       self.mock_make_request.return_value.content = expected
+
+       activities = intervals.get_activities()
+       self.assertEqual(activities, expected)
+       self.mock_make_request.assert_called_with(
+        "get",
+        "https://intervals.example/api/v1/athlete/0/activities.csv",
+        "test-api-key",
+        )
+       
+    def test_get_activities_csv_no_content(self):
+        intervals = self.make_intervals("valid")
+        self.mock_make_request.return_value.content = None
+
+
+        activities = intervals.get_activities()
+        self.assertEqual(activities, None)
+        
+
+    def test_get_activity_metadata(self):
+        intervals = self.make_intervals("valid")
+        activity_id = 12345
+        expected = b"{\"start_date_local\": \"2023-01-01T10:00:00\"}"
+        self.mock_make_request.return_value.text = expected
+        
+        metadata = intervals.get_activity_metadata(activity_id)
+        assert len(metadata) == 2
+        assert metadata["start_date_local"] == "2023-01-01T10:00:00"
+
+
+    def test_get_activity_metadata_no_content(self):
+        intervals = self.make_intervals("valid")
+        activity_id = 12345
+        self.mock_make_request.return_value.text = None
+        
+        metadata = intervals.get_activity_metadata(activity_id)
+        assert len(metadata) == 0
+
+    
+    # Mock responses for testing
     def mock_activities_response(self, test_case):
         test_cases = dict()
         valid = [

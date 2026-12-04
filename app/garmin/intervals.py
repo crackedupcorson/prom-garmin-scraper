@@ -86,7 +86,7 @@ class Intervals:
     def get_activities(self):
         url = self.intervals_base + "/api/v1/athlete/0/activities.csv"
         resp = utils.make_request("get", url, self.intervals_api_key)
-        if resp is not None:
+        if resp.content is not None:
             activities = resp.content
             return activities
         return None   
@@ -111,9 +111,9 @@ class Intervals:
         resp = utils.make_request("get", url, self.intervals_api_key)
         if resp.text is not None:
             activity_metadata = json.loads(resp.text)
-        start_date = activity_metadata["start_date_local"]
-        start_date = datetime.strptime(start_date, '%Y-%m-%dT%H:%M:%S').strftime('%Y-%m-%d')
-        activity_metadata["activity_date"]=start_date
+            start_date = activity_metadata["start_date_local"]
+            start_date = datetime.strptime(start_date, '%Y-%m-%dT%H:%M:%S').strftime('%Y-%m-%d')
+            activity_metadata["activity_date"]=start_date
         return activity_metadata
     
     def parse_activity(self, filepath, metadata):
