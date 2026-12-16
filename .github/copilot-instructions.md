@@ -43,3 +43,13 @@ Before reviewing work, use the project requirements and backlog:
 - `README.md`
 
 Do not deploy changes automatically. Preserve compatibility and provider boundaries. Keep tests provider-independent and use mocks or fixtures.
+
+## Training intelligence constraints
+
+- Garmin Connect is canonical for activity and wellness ingestion; never make Intervals.icu mandatory for it.
+- Never assume provider IDs are interchangeable or globally unique.
+- Never overwrite raw Garmin values with external or derived values; preserve provenance.
+- Never fabricate missing measurements or convert unavailable sensor data to zero.
+- Keep provider-specific code outside shared normalisation and analytics.
+- Keep core calculations deterministic and testable.
+- Do not broaden scope or bypass the implementation plan and approval gates.

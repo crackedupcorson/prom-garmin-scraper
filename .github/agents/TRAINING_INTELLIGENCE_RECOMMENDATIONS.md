@@ -11,6 +11,10 @@ Evolve this repository from a Garmin-to-Prometheus exporter with
 Intervals.icu parsing into a durable personal **training intelligence
 service**.
 
+Garmin Connect is the canonical source for activity and wellness history.
+Intervals.icu is optional enrichment and comparison data; the canonical
+training record and core analytics must remain useful when it is unavailable.
+
 It should combine activity performance with recovery context, identify
 meaningful trends, and help answer:
 
@@ -51,14 +55,20 @@ Build one canonical, deduplicated history of activities and daily
 wellness data. It must survive pod restarts and Prometheus
 retention/TSDB loss.
 
--   Synchronise Garmin daily wellness/recovery data.
--   Synchronise Intervals.icu activities and relevant streams/metadata.
+-   Synchronise Garmin activities, available files/streams and daily
+    wellness/recovery data. Availability varies by activity, device, sensor,
+    recording settings and supported access path; unavailable fields remain
+    missing.
+-   Optionally synchronise Intervals.icu activities, streams and derived
+    context as separately labelled enrichment or comparison data.
 -   Support safe incremental sync and resumable backfill.
 -   Track source timestamps, ingestion timestamps, sync status and data
     quality.
 -   Handle API outages, expired credentials, rate limits and partial
     failures without losing already-ingested data.
 -   Represent missing values as missing, never as zero.
+-   Maintain canonical activity identity separately from provider IDs, using
+    conservative matching and explicit source-specific associations.
 
 ### P0 --- Daily training/recovery briefing
 
@@ -197,6 +207,12 @@ resilient.
 -   No single magic readiness score.
 -   No prescriptive workout engine in the initial scope.
 -   Durable canonical source data outside Prometheus.
+-   Garmin is canonical; Intervals.icu enrichment must never be required for
+    ingestion or core analytics.
+-   Keep raw source data, canonical records, derived metrics and external
+    enrichment distinct, with provenance for each value.
+-   Missing sensors and unavailable streams remain explicit missing data and
+    do not invalidate an otherwise valid activity.
 -   Reproducible analysis with versioned algorithms.
 -   Idempotent ingestion and resumable backfill.
 -   Explainable outputs with sample counts, reasons and limitations.
