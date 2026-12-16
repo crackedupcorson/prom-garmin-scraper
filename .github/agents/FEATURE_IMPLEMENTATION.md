@@ -16,14 +16,16 @@ Keep Flask, Prometheus and Helm. Add durable storage and explicit
 sync/analysis workflows.
 
 ``` text
-Garmin API / Garth                 Intervals.icu API
-       |                                  |
-       +----------------+-----------------+
-                        |
-                 Sync orchestrator
-          (incremental, retryable, idempotent)
-                        |
-                Normalisation layer
+Garmin API / Garth                    Intervals.icu API
+       |                                      |
+       v                                      v
+Garmin activity + wellness sync       Optional enrichment sync
+       |                                      |
+       +------------------+-------------------+
+                          |
+                   Source associations
+                          |
+                   Normalisation layer
                         |
                Persistent local store
                  (SQLite + PVC initially)
@@ -56,6 +58,9 @@ Garmin API / Garth                 Intervals.icu API
     complexity justify it.
 -   Prometheus remains for current-state gauges, counters and service
     health; it is not the canonical activity database.
+-   Garmin activity and wellness syncs can run without Intervals.icu.
+-   Intervals.icu enrichment is separately observable and must not block or
+    overwrite the canonical Garmin record.
 -   Store Garmin/Intervals credentials and tokens in Kubernetes Secrets
     or the existing external-secrets mechanism.
 -   Prefer no Kubernetes API access for the CronJob if it only needs to
@@ -124,18 +129,32 @@ never appear in logs.
 Use SQLAlchemy + Alembic or an equivalent migration-backed approach.
 SQLite on a PVC is sufficient initially.
 
+### Canonical activities and provider associations
+
+The canonical activity record has a stable internal identity independent of
+any provider. Keep provider-specific records in an association table (for
+example `activity_sources`) containing provider, provider activity ID, source
+timestamps, raw metadata and the canonical activity reference. Garmin and
+Intervals.icu IDs are not interchangeable. Matching must be conservative;
+uncertain records remain unmatched and do not automatically create duplicate
+canonical activities.
+
+Keep raw source payloads/files, canonical records, internally derived
+metrics and external enrichment as distinct data layers. Retain source,
+timestamps and algorithm/version provenance so canonical records can be
+re-normalised or recalculated without silently substituting provider values.
+
 ### `activities`
 
-Suggested fields: - `source`, `source_activity_id` (unique together). -
-`activity_type`, `start_time_utc`, `local_date`, `timezone`. -
+Suggested fields: stable internal ID, `activity_type`, `start_time_utc`,
+`local_date`, `timezone`. -
 `duration_seconds`, `distance_meters`, `elevation_gain_meters`. -
 `average_hr`, `max_hr`, `average_power`, `normalized_power`. -
 `intensity_factor`, `ftp_at_activity`, `tss`, `cadence_average`. -
-`source_updated_at`, `ingested_at`. - `raw_metadata_json`,
-`normalisation_version`.
+`ingested_at`, `normalisation_version`.
 
-Upsert by `(source, source_activity_id)`. Do not assume IDs are globally
-unique across providers.
+Provider-specific upserts belong to `activity_sources`; canonical records
+must not be overwritten by external or derived values.
 
 ### `activity_streams` (optional initial table)
 
@@ -147,7 +166,8 @@ unique across providers.
 
 ### `daily_wellness`
 
--   `source`, `local_date`.
+-   Garmin-canonical `source`, `local_date`; optional external wellness
+    context must remain separately identified.
 -   Sleep duration and documented score, resting HR, HRV with source
     semantics/units.
 -   Body Battery fields, stress average/durations, optional SpO2 if
@@ -185,32 +205,33 @@ snapshots are retained where useful for debugging.
 
 ## 4. Work package C --- Incremental ingestion
 
-### C1. Intervals.icu
+### C1. Garmin activity and wellness sync
 
-1.  Fetch athlete/profile metadata and FTP/threshold context.
-2.  Fetch activities over a configurable overlap window (e.g. recent 14
-    days) to catch edits and late uploads.
-3.  Upsert activity metadata by source ID.
-4.  Fetch streams only for new/updated activities, respecting rate
-    limits.
-5.  Parse and normalise streams.
-6.  Record per-activity errors and continue the batch.
-7.  Advance checkpoints only after a page/window succeeds.
-8.  Periodically reconcile a larger lookback for edits/deletions.
+1.  Use supported Garmin access paths; do not assume every activity file or
+    stream is available.
+2.  Fetch activity history, available files/streams and daily wellness over
+    source-specific overlap windows.
+3.  Upsert source records and associate them conservatively with canonical
+    activities.
+4.  Parse and normalise only fields present in the source.
+5.  Record per-record errors and continue the batch.
+6.  Advance checkpoints only after a page/window succeeds.
+7.  Reconcile a larger lookback where the access path supports it.
+
+### C2. Intervals.icu enrichment
+
+1.  Treat the integration as optional and independently schedulable.
+2.  Fetch athlete/profile metadata, FTP/threshold context, activities and
+    streams when enabled.
+3.  Associate records only when matching evidence is sufficient; otherwise
+    retain them as unmatched external records.
+4.  Preserve external values and provenance without replacing Garmin source
+    measurements or internally derived metrics.
+5.  Record per-record errors and advance only Intervals-specific checkpoints
+    after successful pages/windows.
 
 Record FTP applicable to each activity if available. Do not silently
 apply today's FTP retrospectively.
-
-### C2. Garmin
-
-1.  Reuse the existing Garth token/authentication flow.
-2.  Fetch daily wellness data over a small overlap window.
-3.  Upsert by local date and source.
-4.  Track last successful date and last successful API sync.
-5.  Keep missing days missing, not zero.
-6.  Surface expired credentials as actionable sync errors.
-7.  Preserve current Garmin metrics while transitioning to canonical
-    storage.
 
 ### C3. Backfill
 
@@ -221,12 +242,13 @@ apply today's FTP retrospectively.
 -   Do not use Prometheus TSDB blocks as primary historical storage.
 -   Recompute derived analysis after ingestion, not after every
     individual record.
+-   Backfill must work without Intervals.icu.
 
 ### C4. Scheduling
 
-Use Helm-managed CronJobs initially: - Garmin wellness sync daily, after
-likely watch sync time; allow manual trigger. - Intervals activity sync
-daily or several times daily with overlap. - Analysis after successful
+Use Helm-managed CronJobs initially: - Garmin activity/wellness sync daily,
+after likely watch sync time; allow manual trigger. - Optional Intervals
+enrichment daily or several times daily with overlap. - Analysis after successful
 ingestion and optionally nightly. - Weekly report after the main sync.
 
 Make schedules configurable. Set `concurrencyPolicy: Forbid`, resource
