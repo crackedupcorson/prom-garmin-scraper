@@ -39,6 +39,9 @@ The current implementation is not yet the target architecture:
 - Keep deterministic calculations separate from interpretation and presentation.
 - Prefer unknown or insufficient data over false confidence.
 - Keep Prometheus for current-state and operational metrics, not historical source-of-truth data.
+- Garmin Connect is canonical for activity and wellness ingestion; Intervals.icu is optional enrichment and comparison only.
+- Keep raw source data, canonical records, derived metrics and external enrichment distinct, with provenance.
+- Provider outages or missing sensors must not corrupt or block the canonical Garmin record.
 - Do not add a prescriptive workout engine or a composite readiness score.
 - Do not deploy automatically to the live Kubernetes cluster.
 - Copilot implements only the current brief; it does not expand scope without review.
@@ -118,9 +121,9 @@ Acceptance:
 
 Introduce SQLite on the existing PVC using SQLAlchemy/Alembic or an equivalent migration-backed approach.
 
-Initial tables:
+Initial tables/concepts:
 
-- `activities`, keyed by `(source, source_activity_id)`.
+- Canonical `activities` with a stable internal identity, plus provider association records containing `(source, source_activity_id)` and raw metadata.
 - `activity_streams`, retaining only streams needed by planned analytics.
 - `daily_wellness`, keyed by `(source, local_date)`.
 - `sync_runs`, including status, counters, checkpoints, and error summaries.
@@ -130,6 +133,7 @@ Initial tables:
 Acceptance:
 
 - Upserts are idempotent and provider IDs are not assumed globally unique.
+- Garmin and Intervals.icu records are matched conservatively; uncertain Intervals.icu records remain unmatched.
 - Missing values remain missing, never zero.
 - Data survives pod restart.
 - Migrations support database creation and upgrade.
@@ -137,7 +141,7 @@ Acceptance:
 
 ### TI-005 — Build provider adapters
 
-Move Garmin and Intervals.icu access behind `app/clients/garmin.py` and `app/clients/intervals.py`.
+Move Garmin and optional Intervals.icu access behind `app/clients/garmin.py` and `app/clients/intervals.py`; keep adapters separate from normalisation and analytics.
 
 Acceptance:
 
@@ -164,7 +168,7 @@ Acceptance:
 
 Add source-specific sync services with overlap windows, per-record errors, checkpoints, partial status, and idempotent upserts.
 
-Intervals.icu must fetch athlete/FTP context, activity metadata, and streams only for new or changed activities. Garmin must sync wellness over an overlap window and track the last successful date/API sync.
+Garmin must sync available activity history/files/streams and wellness over source-specific overlap windows and track its last successful date/API sync. Intervals.icu may fetch athlete/FTP context, activity metadata and streams only as optional enrichment; its outage must not block Garmin ingestion or canonical persistence.
 
 Acceptance:
 
@@ -200,7 +204,7 @@ Acceptance:
 
 ### TI-010 — Add Helm-managed scheduled jobs
 
-Add configurable CronJobs for Garmin wellness sync, Intervals activity sync, analysis, and weekly reports.
+Add configurable CronJobs for Garmin activity/wellness sync, optional Intervals enrichment, analysis, and weekly reports.
 
 Acceptance:
 

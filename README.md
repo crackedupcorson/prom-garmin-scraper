@@ -1,6 +1,6 @@
 vi# prom-garmin-scraper
 
-This repository contains the v2 implementation of a personal training-intelligence service. It currently combines Garmin wellness data, Intervals.icu activity data, Prometheus metrics, and Helm deployment configuration.
+This repository contains the v2 implementation of a personal training-intelligence service. Garmin Connect is intended to be the canonical source for activity and wellness history. Intervals.icu is optional enrichment and comparison data. The current prototype combines Garmin wellness data, Intervals.icu activity data, Prometheus metrics, and Helm deployment configuration.
 
 The intended destination is a durable, explainable service that can answer, with evidence and uncertainty:
 
@@ -13,6 +13,12 @@ The intended destination is a durable, explainable service that can answer, with
 It is not a workout prescription engine, medical assessment, or composite readiness-score system.
 
 ## Source of truth
+
+Once implemented, the durable local database will be the canonical record for
+the service. Garmin source data and provider-specific identifiers retain their
+provenance; Intervals.icu values remain separately labelled as external
+enrichment. Prometheus provides operational and current-state metrics, not
+historical source-of-truth storage.
 
 Product requirements and implementation guidance live in:
 
@@ -33,7 +39,12 @@ The repository is a prototype with these foundations:
 - Helm Deployment, Service, PVC, and PrometheusRule templates.
 - Unit tests and fixture data for the existing fatigue behavior.
 
-The canonical database, migration-backed storage, incremental sync orchestration, resumable backfill, scheduled jobs, health endpoints, and durability analytics are planned work. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+The canonical database, reliable Garmin activity ingestion, migration-backed
+storage, incremental sync orchestration, resumable backfill, scheduled jobs,
+health endpoints, optional Intervals.icu enrichment orchestration, and
+durability analytics are planned work. Existing Garmin wellness retrieval and
+Intervals.icu parsing are prototype compatibility behaviour, not the target
+canonical sync architecture. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Local development
 
@@ -99,6 +110,6 @@ These endpoints currently perform live provider work and should not be treated a
 
 ## Deployment
 
-The service is packaged for Kubernetes/K3s with Helm. The current chart uses a single Deployment and PVC and exposes Prometheus scrape annotations. Scheduled sync and analysis CronJobs, health probes, durable storage configuration, and safer secret handling are part of Phase 1 in the implementation plan.
+The service is packaged for Kubernetes/K3s with Helm. The current chart uses a single Deployment and PVC and exposes Prometheus scrape annotations. Scheduled Garmin sync, optional Intervals.icu enrichment and analysis CronJobs, health probes, durable storage configuration, and safer secret handling are part of Phase 1 in the implementation plan.
 
 Do not deploy changes automatically to the live cluster.
