@@ -1,0 +1,394 @@
+FUNCTION TEST CHECKLIST
+=======================
+
+Purpose
+-------
+Use this as a backlog of worthwhile tests. Tick an item only when the
+behaviour is covered by a focused test or deliberately accepted as not
+worth preserving. Prefer mocked provider calls and deterministic fixtures.
+
+Status from static test inspection
+----------------------------------
+[x] Directly exercised by an existing test, although assertions may still
+    be too weak for the acceptance notes below.
+[~] Partially exercised indirectly or missing important branches/assertions.
+[ ] No existing test identified.
+
+The status is based on reading the current test files, not on executing
+Makefile targets or measuring line/branch coverage. The available commands
+are `make test`, `make coverage`, and `make coverage-html`.
+
+Quick current picture
+---------------------
+- `app/garmin/test_fatigue.py`: broad direct coverage of the public
+  FatigueConfig/FatigueChecker methods; edge-case gaps remain.
+- `app/garmin/test_scraper.py`: direct coverage of the Scrape methods,
+  including Garmin/Slack calls through mocks.
+- `app/garmin/test_connector.py`: two startup paths and credential-log
+  assertions; no direct network/error/session-expiry coverage.
+- `app/garmin/test_intervals.py`: configuration, athlete FTP, activity-list,
+  activity-ID, CSV-list, and metadata paths; no stream parsing or metric
+  calculation coverage.
+- `app/garmin/test_metrics.py`: one broad raw-metric population test; no
+  direct work-hours, derived-metric, fatigue-metric, or duplicate-collector
+  coverage.
+- No current tests were identified for Flask route handlers, `utils.py`,
+  `tsdb.py`, or the activity parsing/metric functions in `intervals.py`.
+
+Priority
+--------
+P0 = protects correctness, credentials, data loss, or a public endpoint.
+P1 = important calculation or provider-boundary behaviour.
+P2 = legacy/low-value behaviour; test only if retained.
+
+
+app/python-scraper.py
+---------------------
+
+[ ] P0 get_dailies()
+    - returns the Garmin daily payload on success
+    - calls check_last_sync() and populate_metrics()
+    - computes fatigue metrics when Intervals data is available
+    - skips an individual bad activity without failing the whole request
+    - does not make Intervals failure prevent the daily response
+
+[ ] P0 generate_backfill()
+    - converts days to int and passes it to get_historical_data()
+    - calls TsdbGenerator.create_backfill()
+    - defines the intended behaviour for days=0, negative, invalid, and too-large values
+    - verifies the current off-by-one/default behaviour before preserving it
+
+[ ] P1 get_activity_stream()
+    - requires/validates id
+    - parses the fetched stream and returns the expected JSON shape
+    - writes activity.csv and activities.csv using the correct attribute name
+    - returns a deliberate status/content type on provider, parse, and file errors
+
+[ ] P1 get_activities()
+    - applies the default and supplied weeks value
+    - skips Walk activities
+    - continues after one activity fails
+    - returns a deliberate JSON content type
+    - handles missing/invalid/out-of-range weeks
+
+[ ] P1 fatigue_diag()
+    - accepts rides and a sample from JSON
+    - fetches history when weeks is supplied
+    - gives query-string activity_id precedence over JSON activity_id
+    - returns all documented response fields
+    - handles missing/malformed JSON and provider failures deliberately
+
+[ ] P1 fatigue_summary()
+    - applies the default and supplied weeks value
+    - returns plain text with status 200 on success
+    - skips individual bad activities
+    - returns status 500 without leaking sensitive/provider details
+    - decides whether POST should remain supported
+
+[ ] P1 register_prom_metrics()
+    - registers the expected metric families once
+    - does not duplicate collectors if called more than once
+
+
+app/garmin/connector.py
+-----------------------
+
+[~] P0 Connector.__init__()
+    - reads GARMIN_USER, GARMIN_PASS, and GARTH_FOLDER
+    - resumes an existing session without logging in again
+    - logs in and saves tokens when no session exists
+    - fails clearly when required configuration is missing
+    - never logs or prints username, password, tokens, or payloads
+
+[~] P0 Connector.is_logged_in()
+    - creates the token directory when needed
+    - treats missing token files as logged out
+    - treats expired/invalid sessions as logged out
+    - defines behaviour for network failure during session validation
+    - does not require a live provider request merely to start the service (decision to make)
+
+[~] P0 Connector.does_garth_exist()
+    - creates a missing directory
+    - leaves an existing directory intact
+    - handles an unusable path/permission error clearly
+
+
+app/garmin/scrape.py
+--------------------
+
+[ ] P1 Scrape.__init__()
+    - loads Slack configuration without logging secret values
+
+[x] P1 Scrape.get_daily_data()
+    - requests the expected Garmin daily endpoint/date
+    - finds main-watch and adds lastUploadSyncTime
+    - leaves the payload unchanged when no matching device exists
+    - handles a device with no timestamp
+
+[~] P1 Scrape.get_historical_data()
+    - requests the expected dates and excludes today as currently intended
+    - returns records in the expected order
+    - defines behaviour for zero, negative, and provider failures
+
+[x] P1 Scrape.check_last_sync()
+    - sends Slack only when the sync is older than four hours
+    - does not send for a recent sync
+    - does not send when the timestamp is absent/falsey
+    - handles milliseconds and timezone assumptions correctly
+
+[x] P1 Scrape.send_message()
+    - sends the expected channel/message
+    - handles SlackApiError without exposing token or response payload
+
+
+app/garmin/utils.py
+-------------------
+
+[ ] P1 convert()
+    - converts numpy/pandas scalar values
+    - converts sets to JSON-friendly lists
+    - has deliberate behaviour for ordinary and unsupported objects
+
+[ ] P1 get_session()
+    - creates a requests session with the expected Intervals authentication
+    - does not place the API key in logs
+
+[~] P1 get_date_from_weeks()
+    - returns the Monday at the start of the target week
+    - covers zero, one, multi-week, month/year boundary, and leap-year dates
+    - uses an injectable clock or fixed date in tests
+
+[ ] P0 make_request()
+    - passes method, URL, params, JSON, and headers through correctly
+    - adds JSON headers/auth only for JSON requests
+    - maps 401, 403, 404, and 422 to deliberate errors
+    - defines behaviour for timeouts, connection errors, and other 5xx responses
+    - does not leak API keys in exception text/logs
+
+[ ] P1 save_activity_to_file()
+    - appends a new activity once
+    - does not duplicate an existing activity
+    - preserves the expected pipe-delimited format
+    - handles an empty/new file and file errors
+
+
+app/garmin/intervals.py
+-----------------------
+
+[~] P1 Intervals.__init__()
+    - loads required configuration
+    - constructs activities_file_path safely
+    - obtains FTP from athlete settings
+    - uses the configured/default FTP when settings are absent
+    - fails clearly when INTERVALS_BASE_URL or API key is missing
+
+[x] P1 get_athlete_fields()
+    - selects the first usable FTP/mmp_model
+    - ignores missing sport settings, mmp_model, and FTP
+    - handles malformed athlete payloads and provider errors
+
+[ ] P1 get_latest_activity()
+    - parses the CSV header/first row correctly
+    - handles empty or malformed CSV
+
+[ ] P1 found_new_activity()
+    - creates the local CSV on first fetch
+    - detects an increased row count
+    - does not report a new activity when the count is unchanged
+    - handles UTF-8 and UTF-8-sig input
+    - avoids partial/corrupt writes on failure
+
+[x] P1 get_activities_in_last_x_weeks()
+    - builds the expected date/URL
+    - parses a valid JSON list
+    - returns the documented value for an empty/failed response
+
+[x] P1 get_activity_ids()
+    - extracts IDs from valid activities
+    - handles empty lists and missing/falsey IDs
+
+[x] P1 get_activities()
+    - requests and returns activity CSV content
+    - handles a response with no content
+
+[ ] P1 get_activity_streams()
+    - fetches metadata and streams for an ID
+    - writes the expected activity.csv content
+    - returns filepath and metadata
+    - handles missing/empty streams
+
+[x] P1 get_activity_metadata()
+    - parses valid metadata
+    - handles no content and malformed metadata
+
+[ ] P0 parse_activity()
+    - dispatches correctly by activity type
+    - parses valid cycling, running, and weightlifting data
+    - handles missing streams and malformed CSV
+    - preserves missing values as missing rather than zero
+    - handles metadata units, percentages, duration, dates, and FTP
+
+[ ] P0 compute_bike_metrics()
+    - computes expected metrics for normal power/HR streams
+    - handles missing HR, missing power, zero power, and empty streams
+    - validates normalized power, IF, TSS, cadence, and duration
+    - covers indoor/outdoor and metadata FTP cases
+
+[ ] P1 compute_rough_guess_bike_metrics()
+    - computes fallback metrics when standard columns are unavailable
+    - handles missing/zero values and percentage fields
+    - does not produce misleading cardiac-cost values at zero power
+
+[ ] P1 compute_running_metrics()
+    - parses running metadata/streams correctly
+    - handles missing HR, pace, distance, and duration
+    - keeps running distinct from cycling metrics
+
+[ ] P1 compute_weightlifting_metrics()
+    - parses strength metadata/streams correctly
+    - handles missing sets/reps/weight/duration
+    - keeps strength distinct from cycling/running metrics
+
+
+app/garmin/metrics.py
+---------------------
+
+[ ] P1 Metrics.is_work_hours()
+    - covers weekday working hours, boundaries, and weekends
+    - clarifies the WORK_START/WORK_END boundary semantics
+
+[~] P1 Metrics.collect()
+    - registers each metric exactly once
+    - is safe or deliberately rejected when called twice
+
+[~] P1 Metrics.populate_metrics()
+    - populates supplied raw metrics with the correct period label
+    - ignores missing values without turning them into zero
+    - computes each derived ratio correctly
+    - handles zero denominators and zero-valued source metrics safely
+    - covers period changes around work-hour boundaries
+
+[ ] P1 Metrics.populate_fatigue_metrics()
+    - populates gating/load/classification one-hot metrics
+    - populates baseline and TSS metrics
+    - handles missing/empty classification, baseline, gating, and load data
+    - does not leave stale values after a later neutral/empty result
+
+
+app/garmin/fatigue.py
+---------------------
+
+[x] P0 FatigueConfig.__post_init__()
+    - validates/defaults configuration
+    - rejects invalid thresholds and IF bands
+    - preserves custom configuration values
+
+[x] P0 FatigueChecker.define_if_bands()
+    - returns configured, non-overlapping bands
+    - covers boundary inclusivity and ignored/high-IF bands
+
+[x] P0 FatigueChecker.history_gating()
+    - handles no rides, short history, bad dates, and missing HR/power
+    - distinguishes sufficient history from insufficient history
+    - reflects the intended athlete's normal 45–50 minute / 3–4 ride pattern
+
+[x] P0 FatigueChecker.assign_if_band()
+    - maps lower/upper boundaries correctly
+    - handles missing, invalid, low, and high IF
+
+[x] P0 FatigueChecker.is_easy_ride()
+    - accepts valid easy rides
+    - rejects high IF, short duration, insufficient Z2, missing IF, and missing zones
+    - covers fallback field names and returns useful reasons
+
+[x] P0 FatigueChecker.compute_per_ride_strain()
+    - normalises primary and fallback keys
+    - computes cardiac cost only with positive power
+    - derives HR drift from a valid series when needed
+    - preserves missing metrics as None
+    - marks only qualifying easy rides as strain-applicable
+
+[x] P0 FatigueChecker.build_baseline_statistics()
+    - groups by IF band
+    - excludes ignored/high-IF rides
+    - calculates mean, population stdev, and counts
+    - handles empty, single-value, and all-missing metric groups
+
+[x] P0 FatigueChecker.compare_ride_to_baseline()
+    - returns no comparison for unknown/missing bands
+    - calculates deltas and z-scores
+    - handles zero stdev and missing values
+
+[x] P0 FatigueChecker.rolling_window_gating()
+    - handles no rides, bad dates, too few rides, too few easy rides, and gaps
+    - handles duplicate dates correctly
+    - honours window/config overrides
+
+[x] P0 FatigueChecker.training_load_context()
+    - handles missing TSS and too few TSS rides
+    - calculates total/max/percentage correctly
+    - flags a single ride dominating load
+    - handles zero/negative/unusual TSS deliberately
+
+[x] P0 FatigueChecker.aggregate_7day_classification()
+    - returns neutral_noisy when gating or load context is insufficient
+    - counts unique rides rather than elevated metrics
+    - distinguishes no strain, non-training fatigue, and accumulating fatigue
+    - does not infer a medical cause or certainty from one ride
+
+[x] P1 FatigueChecker.text_summary()
+    - renders each classification and insufficient-data path
+    - includes evidence, counts, reasons, and caveats
+    - remains non-prescriptive and does not claim causality
+    - handles missing baseline/context fields without crashing
+
+
+app/garmin/tsdb.py
+------------------
+
+[ ] P2 TsdbGenerator.get_timestamp_from_date()
+    - returns the intended 2-hour timestamps for one day
+    - covers date parsing, timezone, and DST assumptions
+
+[ ] P2 TsdbGenerator.cleanup_daily()
+    - converts None values to zero only if this legacy export contract is retained
+    - does not mutate input unexpectedly (decision to make)
+
+[ ] P2 TsdbGenerator.generate_tsdb_data()
+    - delegates the expected timestamp count and daily payload
+
+[ ] P2 TsdbGenerator.generate_blockfile()
+    - writes valid Prometheus text when the route is retained
+    - uses a configurable portable path rather than the current hard-coded Windows path
+    - handles missing daily fields and file errors
+
+[ ] P2 TsdbGenerator.create_backfill()
+    - processes every historical record
+    - continues/fails deliberately when one record cannot be written
+
+
+Cross-cutting tests to add after the function tests
+----------------------------------------------------
+
+[ ] P0 Application startup with missing required configuration fails clearly.
+[ ] P0 Application startup with valid cached Garmin tokens does not log secrets.
+[ ] P0 Provider errors are distinguishable: auth, rate limit, timeout/network,
+    malformed response, and not-found.
+[ ] P0 Flask routes are tested with the Flask test client and mocked providers.
+[ ] P1 /metrics exposes registered metrics with expected names and labels.
+[ ] P1 Provider-dependent tests run without Garmin, Intervals.icu, Slack, or
+    Kubernetes access.
+[ ] P1 All date/time tests use fixed clocks or injected dates.
+[ ] P1 Missing source values remain missing unless a legacy export explicitly
+    requires a documented zero conversion.
+[ ] P1 No test fixtures or logs contain real credentials, OAuth tokens, or
+    sensitive provider payloads.
+
+
+Defer/avoid unless the behaviour is intentionally retained
+-----------------------------------------------------------
+
+[ ] Legacy TSDB file output and Windows path behaviour.
+[ ] Incidental response formatting/content types for routes marked for removal.
+[ ] Live-provider integration tests in the normal unit-test suite.
+[ ] Tests that freeze undocumented exception text or print statements.

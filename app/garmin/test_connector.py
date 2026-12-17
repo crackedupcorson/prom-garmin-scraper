@@ -1,8 +1,9 @@
 import os
 import unittest
 import tempfile
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 from garmin.connector import Connector
+from garth.exc import GarthException
 
 class TestConnector(unittest.TestCase):
 
@@ -50,6 +51,38 @@ class TestConnector(unittest.TestCase):
             )
             self.assertNotIn("test_user", logged_values)
             self.assertNotIn("test_pass", logged_values)
+            self.assertFalse(connector.is_logged_in())
+
+
+    @patch("garmin.connector.os.makedirs")
+    @patch("garmin.connector.os.path.isdir", return_value=False)
+    @patch("garmin.connector.garth")
+    def test_init_no_garth_folder(self, mock_garth, mock_isdir, mock_makedirs):
+        with patch.dict(os.environ, {"GARMIN_USER": "test_user", "GARTH_FOLDER": "/tmp/new-folder", "GARMIN_PASS": "test_pass"}):
+            Connector()
+            mock_makedirs.assert_called_once_with("/tmp/new-folder", exist_ok=True)
+
+        
+    @patch("garmin.connector.garth")
+    @patch("garmin.connector.logger")
+    def test_init_garth_exception(self, mock_logger, mock_garth):
+        with patch.dict(os.environ, {"GARTH_FOLDER": self.garth_folder}):
+            # Accessing the username property should raise the OAuth exception.
+            type(mock_garth.client).username = PropertyMock(side_effect=GarthException("invalid"))
+            mock_garth.login.return_value = False
+
+            Connector()
+
+    
+            logged_values = " ".join(
+                str(argument)
+                for call in mock_logger.method_calls
+                for argument in call.args
+            )
+            self.assertIn("Garmin OAuth session is expired; login required", logged_values)
+            self.assertIs(mock_garth.login.return_value, False)
+
+
 
 if __name__ == "__main__":
     unittest.main()
