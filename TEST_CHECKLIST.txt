@@ -140,7 +140,7 @@ app/garmin/connector.py
 app/garmin/scrape.py
 --------------------
 
-[~] P1 Scrape.__init__()
+[x] P1 Scrape.__init__()
     - loads Slack configuration without logging secret values
 
 [x] P1 Scrape.get_daily_data()
@@ -182,14 +182,14 @@ app/garmin/utils.py
     - covers zero, one, multi-week, month/year boundary, and leap-year dates
     - uses an injectable clock or fixed date in tests
 
-[~] P0 make_request()
+[x] P0 make_request()
     - passes method, URL, params, JSON, and headers through correctly
     - adds JSON headers/auth only for JSON requests
     - maps 401, 403, 404, and 422 to deliberate errors
     - defines behaviour for timeouts, connection errors, and other 5xx responses
     - does not leak API keys in exception text/logs
 
-[~] P1 save_activity_to_file()
+[x] P1 save_activity_to_file()
     - appends a new activity once
     - does not duplicate an existing activity
     - preserves the expected pipe-delimited format
