@@ -14,26 +14,50 @@ Status from static test inspection
 [~] Partially exercised indirectly or missing important branches/assertions.
 [ ] No existing test identified.
 
-The status is based on reading the current test files, not on executing
-Makefile targets or measuring line/branch coverage. The available commands
-are `make test`, `make coverage`, and `make coverage-html`.
+The status is based on reading the current test files plus the existing
+`.coverage` artifact. I did not execute Makefile targets. The available
+commands are `make test`, `make coverage`, and `make coverage-html`.
+
+Existing coverage artifact snapshot
+-----------------------------------
+This is from the `.coverage` database present in the workspace; it is not a
+fresh run performed by this agent. It contains branch data, but the figures
+below are line execution counts:
+
+- `app/garmin/scrape.py`: 63/63 lines (100%)
+- `app/garmin/connector.py`: 35/35 lines (100%)
+- `app/garmin/fatigue.py`: 337/373 lines (90%)
+- `app/garmin/metrics.py`: 84/121 lines (69%)
+- `app/garmin/utils.py`: 31/45 lines (69%)
+- `app/garmin/intervals.py`: 68/420 lines (16%)
+- `app/garmin/tsdb.py`: 0/75 lines (0%)
+- `app/python-scraper.py`: 0/163 lines (0%)
+- `app/garmin/fixtures.py`: 0/22 lines (0%)
+
+The existing `htmlcov/index.html` predates the current `.coverage` artifact,
+so it should not be used as the current summary. Several newly added tests in
+`app/tests/test_intervals.py` and `app/tests/test_metrics.py` are explicitly
+skipped with `TODO: implement`; their names do not represent executed
+coverage.
 
 Quick current picture
 ---------------------
-- `app/garmin/test_fatigue.py`: broad direct coverage of the public
+- `app/tests/test_fatigue.py`: broad direct coverage of the public
   FatigueConfig/FatigueChecker methods; edge-case gaps remain.
-- `app/garmin/test_scraper.py`: direct coverage of the Scrape methods,
+- `app/tests/test_scraper.py`: direct coverage of the Scrape methods,
   including Garmin/Slack calls through mocks.
-- `app/garmin/test_connector.py`: two startup paths and credential-log
-  assertions; no direct network/error/session-expiry coverage.
-- `app/garmin/test_intervals.py`: configuration, athlete FTP, activity-list,
-  activity-ID, CSV-list, and metadata paths; no stream parsing or metric
-  calculation coverage.
-- `app/garmin/test_metrics.py`: one broad raw-metric population test; no
-  direct work-hours, derived-metric, fatigue-metric, or duplicate-collector
-  coverage.
-- No current tests were identified for Flask route handlers, `utils.py`,
-  `tsdb.py`, or the activity parsing/metric functions in `intervals.py`.
+- `app/tests/test_connector.py`: startup, missing-folder, and Garth-exception
+  paths plus credential-log assertions; no real network/error/session-expiry
+  contract coverage.
+- `app/tests/test_intervals.py`: configuration, athlete FTP, activity-list,
+  activity-ID, CSV-list, and metadata paths are active. The added latest/
+  stream/parser/metric tests are currently skipped.
+- `app/tests/test_metrics.py`: one older raw-metric population test is active;
+  the newer work-hours, derived-metric, fatigue-metric, and duplicate-
+  collector tests are currently skipped.
+- `app/tests/test_utils.py`: active tests now cover conversion, session setup,
+  date calculation, request mapping/errors, and activity-file deduplication.
+- No current tests were identified for Flask route handlers or `tsdb.py`.
 
 Priority
 --------
@@ -116,7 +140,7 @@ app/garmin/connector.py
 app/garmin/scrape.py
 --------------------
 
-[ ] P1 Scrape.__init__()
+[~] P1 Scrape.__init__()
     - loads Slack configuration without logging secret values
 
 [x] P1 Scrape.get_daily_data()
@@ -144,28 +168,28 @@ app/garmin/scrape.py
 app/garmin/utils.py
 -------------------
 
-[ ] P1 convert()
+[x] P1 convert()
     - converts numpy/pandas scalar values
     - converts sets to JSON-friendly lists
     - has deliberate behaviour for ordinary and unsupported objects
 
-[ ] P1 get_session()
+[x] P1 get_session()
     - creates a requests session with the expected Intervals authentication
     - does not place the API key in logs
 
-[~] P1 get_date_from_weeks()
+[x] P1 get_date_from_weeks()
     - returns the Monday at the start of the target week
     - covers zero, one, multi-week, month/year boundary, and leap-year dates
     - uses an injectable clock or fixed date in tests
 
-[ ] P0 make_request()
+[~] P0 make_request()
     - passes method, URL, params, JSON, and headers through correctly
     - adds JSON headers/auth only for JSON requests
     - maps 401, 403, 404, and 422 to deliberate errors
     - defines behaviour for timeouts, connection errors, and other 5xx responses
     - does not leak API keys in exception text/logs
 
-[ ] P1 save_activity_to_file()
+[~] P1 save_activity_to_file()
     - appends a new activity once
     - does not duplicate an existing activity
     - preserves the expected pipe-delimited format

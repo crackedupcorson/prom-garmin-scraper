@@ -2,7 +2,6 @@ import json
 import os
 import unittest
 from unittest.mock import Mock, patch
-from app.garmin import intervals
 from garmin.intervals import Intervals
 import garmin.utils as utils
 

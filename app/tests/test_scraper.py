@@ -3,6 +3,7 @@ from unittest.mock import patch
 import datetime
 from garmin.scrape import Scrape
 from slack_sdk.errors import SlackApiError
+import os
 
 class TestScrape(unittest.TestCase):
     def setUp(self):
@@ -109,16 +110,20 @@ class TestScrape(unittest.TestCase):
 
     @patch("garmin.scrape.logger")
     def test_init_loads_slack_configuration_without_logging_secrets(self, mock_logger):
-        Scrape()
-        logged_values = " ".join(
-            str(argument)
-            for call in mock_logger.method_calls
-            for argument in call.args
-        )
-        self.assertNotIn("SLACK_CHANNEL", logged_values)
-        self.assertNotIn("SLACK_USER_ID", logged_values)
-        self.assertNotIn("SLACK_BOT_TOKEN", logged_values)
-        self.assertNotIn("DEVICE_ID" , logged_values)
+        with patch.dict(os.environ, {"SLACK_CHANNEL": "test_channel", "SLACK_USER_ID": "test_user", "SLACK_BOT_TOKEN": "test_bot_token", "DEVICE_ID": "test_device_id"}):
+            scraper = Scrape()
+            logged_values = " ".join(
+                str(argument)
+                for call in mock_logger.method_calls
+                for argument in call.args
+            )
+            self.assertNotIn("SLACK_CHANNEL", logged_values)
+            self.assertNotIn("SLACK_USER_ID", logged_values)
+            self.assertNotIn("SLACK_BOT_TOKEN", logged_values)
+            self.assertNotIn("DEVICE_ID" , logged_values)
 
+            self.assertEqual(scraper.slack_channel, "test_channel")
+            self.assertEqual(scraper.slack_auth_token, "test_bot_token")
+            self.assertEqual(scraper.slack_user_id, "test_user")
 if __name__ == "__main__":
     unittest.main()
