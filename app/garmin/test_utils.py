@@ -1,24 +1,42 @@
 """Skipped test placeholders for utility-function behavior."""
 
 import unittest
-
+import garmin.utils as utils
+import numpy as np
+import pandas as pd
+from datetime import datetime, timedelta
 
 class TestUtils(unittest.TestCase):
-    @unittest.skip("TODO: implement")
     def test_convert_numpy_and_pandas_scalars(self):
-        pass
+        numpy_test = np.int64(42)
+        pandas_test = pd.Series([42]).iloc[0]
 
-    @unittest.skip("TODO: implement")
+        self.assertEqual(utils.convert(numpy_test), 42)
+        self.assertEqual(utils.convert(pandas_test), 42)
+
+    
     def test_convert_sets_and_unsupported_objects(self):
-        pass
+        result =  utils.convert({3,1,2})
+        self.assertIsInstance(result, list)
+        self.assertCountEqual(result, [1,2,3])
+
+    def test_convert_string(self):
+        results = utils.convert("string")
+        self.assertIsInstance(results, str)
 
     @unittest.skip("TODO: implement")
     def test_get_session_configures_intervals_auth_without_logging_key(self):
         pass
 
-    @unittest.skip("TODO: implement")
+    
     def test_get_date_from_weeks_handles_week_and_calendar_boundaries(self):
-        pass
+        weeks  = 2
+        today = datetime.now().date()
+        target = today - timedelta(weeks=weeks)
+        expected = target - timedelta(days=target.weekday())
+        date = utils.get_date_from_weeks(weeks)
+        self.assertEqual(expected.strftime('%Y-%m-%d'), date)
+            
 
     @unittest.skip("TODO: implement")
     def test_make_request_passes_request_arguments(self):

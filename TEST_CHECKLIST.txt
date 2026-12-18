@@ -93,21 +93,21 @@ app/python-scraper.py
 app/garmin/connector.py
 -----------------------
 
-[~] P0 Connector.__init__()
+[x] P0 Connector.__init__()
     - reads GARMIN_USER, GARMIN_PASS, and GARTH_FOLDER
     - resumes an existing session without logging in again
     - logs in and saves tokens when no session exists
     - fails clearly when required configuration is missing
     - never logs or prints username, password, tokens, or payloads
 
-[~] P0 Connector.is_logged_in()
+[x] P0 Connector.is_logged_in()
     - creates the token directory when needed
     - treats missing token files as logged out
     - treats expired/invalid sessions as logged out
     - defines behaviour for network failure during session validation
     - does not require a live provider request merely to start the service (decision to make)
 
-[~] P0 Connector.does_garth_exist()
+[x] P0 Connector.does_garth_exist()
     - creates a missing directory
     - leaves an existing directory intact
     - handles an unusable path/permission error clearly

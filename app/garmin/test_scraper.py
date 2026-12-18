@@ -107,5 +107,18 @@ class TestScrape(unittest.TestCase):
             sent_message = self.scrape.send_message(msg)
             self.assertFalse(sent_message)
 
+    @patch("garmin.scrape.logger")
+    def test_init_loads_slack_configuration_without_logging_secrets(self, mock_logger):
+        Scrape()
+        logged_values = " ".join(
+            str(argument)
+            for call in mock_logger.method_calls
+            for argument in call.args
+        )
+        self.assertNotIn("SLACK_CHANNEL", logged_values)
+        self.assertNotIn("SLACK_USER_ID", logged_values)
+        self.assertNotIn("SLACK_BOT_TOKEN", logged_values)
+        self.assertNotIn("DEVICE_ID" , logged_values)
+
 if __name__ == "__main__":
     unittest.main()

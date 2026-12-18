@@ -1,11 +1,14 @@
 import datetime
 import os
+import logging
 from datetime import timedelta
 
 import garth
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
+
+logger = logging.getLogger(__name__)
 
 class Scrape():
     slack_channel = ""
