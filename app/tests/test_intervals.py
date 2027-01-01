@@ -1,7 +1,9 @@
 import json
 import os
+import tempfile
 import unittest
-from unittest.mock import Mock, patch
+import pandas as pd
+from unittest.mock import Mock, mock_open, patch
 from garmin.intervals import Intervals
 import garmin.utils as utils
 
@@ -147,90 +149,159 @@ class TestIntervals(unittest.TestCase):
         metadata = intervals.get_activity_metadata(activity_id)
         assert len(metadata) == 0
 
-    @unittest.skip("TODO: implement")
+    @unittest.skip("TODO: get_latest_activity implementation")
     def test_get_latest_activity_parses_header_and_first_row(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open(read_data="id,start_date\n12345,2023-01-01\n")) as mock_file:
+            intervals.garth_folder = "/tmp/test-garth"
+            activity = intervals.get_latest_activity()
+            mock_file.assert_called_once_with("/tmp/test-garth/activities.csv", "r", encoding="utf-8")
+            self.assertEqual(activity["id"], 12345)
+            self.assertEqual(activity["start_date"], "2023-01-01")
 
-    @unittest.skip("TODO: implement")
+    @unittest.skip("TODO: get_latest_activity implementation")
     def test_get_latest_activity_handles_empty_or_malformed_csv(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open(read_data="")):
+            intervals.garth_folder = "/tmp/test-garth"
+            activity = intervals.get_latest_activity()
+            self.assertIsNone(activity)
 
-    @unittest.skip("TODO: implement")
+        with patch("garmin.intervals.open", mock_open(read_data="id,start_date\n")):
+            intervals.garth_folder = "/tmp/test-garth"
+            activity = intervals.get_latest_activity()
+            self.assertIsNone(activity)
+
+    @unittest.skip("TODO: found_new_activity implementation")
     def test_found_new_activity_creates_csv_on_first_fetch(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open()) as mock_file:
+            intervals.garth_folder = "/tmp/test-garth"
+            intervals.last_activity_id = None
+            intervals.found_new_activity(12345)
+            mock_file.assert_called_once_with("/tmp/test-garth/activities.csv", "w", newline="", encoding="utf-8")
 
-    @unittest.skip("TODO: implement")
+    @unittest.skip("TODO: found_new_activity implementation")
     def test_found_new_activity_detects_changed_row_count(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open(read_data="id,start_date\n12345,2023-01-01\n")) as mock_file:
+            intervals.garth_folder = "/tmp/test-garth"
+            intervals.last_activity_id = 12345
+            intervals.found_new_activity(67890)
+            handle = mock_file()
+            handle.write.assert_called_once_with("67890,2023-01-02\n")
 
-    @unittest.skip("TODO: implement")
+    @unittest.skip("TODO: found_new_activity implementation")
     def test_found_new_activity_handles_utf8_and_utf8_sig(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open(read_data="\ufeffid,start_date\n12345,2023-01-01\n")) as mock_file:
+            intervals.garth_folder = "/tmp/test-garth"
+            intervals.last_activity_id = None
+            intervals.found_new_activity(12345)
+            mock_file.assert_called_once_with("/tmp/test-garth/activities.csv", "w", newline="", encoding="utf-8")
 
-    @unittest.skip("TODO: implement")
+    @unittest.skip("TODO: found_new_activity implementation")
     def test_found_new_activity_avoids_partial_write_on_failure(self):
-        pass
+        intervals = Intervals()
+        with patch("garmin.intervals.open", mock_open()) as mock_file:
+            intervals.garth_folder = "/tmp/test-garth"
+            intervals.last_activity_id = None
+            intervals.found_new_activity(12345)
+            handle = mock_file()
+            handle.write.side_effect = Exception("Mocked exception")
+            with self.assertRaises(Exception):
+                intervals.found_new_activity(67890)
+            handle.write.assert_called_once_with("12345,2023-01-01\n")
 
-    @unittest.skip("TODO: implement")
     def test_get_activity_streams_fetches_and_persists_expected_data(self):
-        pass
+        with tempfile.TemporaryDirectory() as temp_dir:
+            intervals = self.make_intervals("valid")
+            intervals.garth_folder = temp_dir
 
-    @unittest.skip("TODO: implement")
+            metadata_response = Mock()
+            metadata_response.text = json.dumps({
+                "type": "Ride",
+                "start_date_local": "2023-01-01T10:00:00",
+            })
+            streams_response = Mock()
+            streams_response.content = b"time,watts,cadence\n0,100,80\n"
+
+            def mock_request(method, url, api_key):
+                if url == "https://intervals.example/api/v1/activity/12345":
+                    return metadata_response
+                if url == "https://intervals.example/api/v1/activity/12345/streams.csv":
+                    return streams_response
+                self.fail(f"Unexpected request: {method} {url}")
+
+            self.mock_make_request.side_effect = mock_request
+
+            filepath, metadata = intervals.get_activity_streams(12345)
+
+            self.assertEqual(filepath, os.path.join(temp_dir, "activity.csv"))
+            self.assertEqual(metadata["activity_date"], "2023-01-01")
+            with open(filepath, "r", encoding="utf-8") as activity_file:
+                self.assertEqual(activity_file.read(), "time,watts,cadence\n0,100,80\n")
+
     def test_get_activity_streams_handles_missing_or_empty_streams(self):
-        pass
+        intervals = self.make_intervals("valid")
 
-    @unittest.skip("TODO: implement")
+        metadata_response = Mock()
+        metadata_response.text = json.dumps({
+            "type": "Run",
+            "start_date_local": "2023-01-02T10:00:00",
+        })
+        streams_response = Mock()
+        streams_response.content = None
+
+        def mock_request(method, url, api_key):
+            if url == "https://intervals.example/api/v1/activity/67890":
+                return metadata_response
+            if url == "https://intervals.example/api/v1/activity/67890/streams.csv":
+                return streams_response
+            self.fail(f"Unexpected request: {method} {url}")
+
+        self.mock_make_request.side_effect = mock_request
+
+        filepath, metadata = intervals.get_activity_streams(67890)
+
+        self.assertEqual(filepath, "")
+        self.assertEqual(metadata["type"], "Run")
+
     def test_parse_activity_dispatches_by_activity_type(self):
-        pass
+        intervals = self.make_intervals("valid")
 
-    @unittest.skip("TODO: implement")
-    def test_parse_activity_handles_missing_streams_and_malformed_csv(self):
-        pass
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ride_path = os.path.join(temp_dir, "ride.csv")
+            pd.DataFrame({"time": [0, 60], "watts": [100, 200], "cadence": [80, 90]}).to_csv(ride_path, index=False)
+            run_path = os.path.join(temp_dir, "run.csv")
+            pd.DataFrame({"time": [0, 60], "heartrate": [130, 140]}).to_csv(run_path, index=False)
+            strength_path = os.path.join(temp_dir, "strength.csv")
+            pd.DataFrame({"time": [0, 60], "heartrate": [100, 110]}).to_csv(strength_path, index=False)
 
-    @unittest.skip("TODO: implement")
-    def test_parse_activity_preserves_missing_values(self):
-        pass
+            base_metadata = {
+                "activity_date": "2023-01-01",
+                "average_heartrate": 135,
+                "max_heartrate": 150,
+                "icu_hr_zone_times": {"Z1": 60},
+            }
 
-    @unittest.skip("TODO: implement")
-    def test_parse_activity_normalizes_metadata_units_and_ftp(self):
-        pass
+            with patch.object(intervals, "compute_bike_metrics", return_value={"avg_power": 150}) as bike:
+                ride_metadata = {**base_metadata, "type": "Ride"}
+                ride_metrics = intervals.parse_activity(ride_path, ride_metadata)
+                bike.assert_called_once()
+                self.assertEqual(ride_metrics["avg_power"], 150)
 
-    @unittest.skip("TODO: implement")
-    def test_compute_bike_metrics_calculates_normal_stream_metrics(self):
-        pass
+            with patch.object(intervals, "compute_running_metrics", return_value={"avg_heartrate": 135}) as running:
+                run_metadata = {**base_metadata, "type": "Run"}
+                run_metrics = intervals.parse_activity(run_path, run_metadata)
+                running.assert_called_once()
+                self.assertEqual(run_metrics["avg_heartrate"], 135)
 
-    @unittest.skip("TODO: implement")
-    def test_compute_bike_metrics_handles_missing_zero_and_empty_data(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_bike_metrics_uses_indoor_outdoor_and_ftp_context(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_rough_guess_bike_metrics_handles_fallback_columns(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_rough_guess_bike_metrics_avoids_zero_power_cardiac_cost(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_running_metrics_parses_running_data_and_missing_fields(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_running_metrics_keeps_running_distinct(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_weightlifting_metrics_parses_strength_data_and_missing_fields(self):
-        pass
-
-    @unittest.skip("TODO: implement")
-    def test_compute_weightlifting_metrics_keeps_strength_distinct(self):
-        pass
-
+            with patch.object(intervals, "compute_weightlifting_metrics", return_value={"training_load": 42}) as strength:
+                strength_metadata = {**base_metadata, "type": "WeightTraining"}
+                strength_metrics = intervals.parse_activity(strength_path, strength_metadata)
+                strength.assert_called_once()
+                self.assertEqual(strength_metrics["training_load"], 42)
     
     # Mock responses for testing
     def mock_activities_response(self, test_case):
@@ -304,5 +375,25 @@ class TestIntervals(unittest.TestCase):
         test_cases["no_mmp_model"] = no_mmp_model
         test_cases["no_ftp_in_mmp_model"] = no_ftp_in_mmp_model
         return test_cases[test_case]
+
+    def test_compute_bike_metrics_calculates_normal_stream_metrics(self):
+        intervals = self.make_intervals("valid")
+        df = pd.DataFrame({
+            "time": [0, 30, 60],
+            "watts": [100, 200, 300],
+            "cadence": [80, 90, 100],
+            "heartrate": [140, 150, 160],
+            "velocity_smooth": [10.0, 11.0, 12.0],
+        })
+
+        metrics = intervals.compute_bike_metrics(df, ftp=200)
+
+        self.assertAlmostEqual(metrics["avg_power"], 200.0)
+        self.assertGreater(metrics["normalized_power"], 0)
+        self.assertAlmostEqual(metrics["intensity_factor"], metrics["normalized_power"] / 200)
+        self.assertGreater(metrics["tss"], 0)
+        self.assertEqual(metrics["total_time"], 90.0)
+        self.assertIn("zone_times", metrics)
+        self.assertIn("segment_times", metrics)
 
 
