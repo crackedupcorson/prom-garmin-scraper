@@ -49,9 +49,11 @@ def make_request(method, url, api_key, params=None, json=None, headers=None):
 def save_activity_to_file(activities_file, activity_id, activity_date, activity_type):
     activities = []
     file = open(activities_file, 'a+')
+    file.seek(0)
+
     for line in file:
-        line = line.split("|")
-        activities.append(line[0])
+        activity = line.split("|")
+        activities.append(activity[0])
     
     if activity_id not in activities:
         line = f"{activity_id}|{activity_date}|{activity_type}\n"
